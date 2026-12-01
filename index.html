@@ -386,14 +386,14 @@ function productos(f){
 /* ---- maestro ---- */
 /* ---- lector flexible: reconoce las columnas por varios nombres posibles ---- */
 const ALIAS={
-  cod:['COD_DESTINATARIO','COD DESTINATARIO','CODIGO DESTINATARIO','COD CLIENTE','CODIGO CLIENTE','COD_CLIENTE','CODIGO DE CLIENTE','CLIENTE COD','CODIGO','COD'],
-  nom:['NOMBRE','NOMBRE CLIENTE','NOMBRE DEL CLIENTE','RAZON SOCIAL','NOMBRE O RAZON SOCIAL','CLIENTE','DESTINATARIO'],
-  doc:['NUM. DOCUMENTO','NUM DOCUMENTO','NRO DOCUMENTO','N DOCUMENTO','NUMERO DOCUMENTO','DOCUMENTO','RUC','DNI/RUC','RUC/DNI','DNI RUC','NUM DOC','NRO DOC'],
-  x:['X','LONGITUD','LONG','LON','LNG'],
-  y:['Y','LATITUD','LAT'],
+  cod:['COD_DESTINATARIO','DK_DESTINATARIO','DK DESTINATARIO','COD_CLIENT','COD DESTINATARIO','CODIGO DESTINATARIO','COD CLIENTE','CODIGO CLIENTE','COD_CLIENTE','CODIGO DE CLIENTE','CLIENTE COD','CODIGO','COD'],
+  nom:['NOMBRE','DS_DESTINATARIO','DS_DESTINATARO','DS DESTINATARIO','NOMBRE CLIENTE','NOMBRE DEL CLIENTE','RAZON SOCIAL','NOMBRE O RAZON SOCIAL','CLIENTE','DESTINATARIO'],
+  doc:['NUM. DOCUMENTO','NRODOCUMENTO','NRO_DOCUMENTO','NUM DOCUMENTO','NRO DOCUMENTO','N DOCUMENTO','NUMERO DOCUMENTO','DOCUMENTO','RUC','DNI/RUC','RUC/DNI','DNI RUC','NUM DOC','NRO DOC'],
+  x:['X','LONGITUD','LONG','LON','LNG','COORDX','COORD X','COORDENADA X'],
+  y:['Y','LATITUD','LAT','COORDY','COORD Y','COORDENADA Y'],
   ofi:['OFICINA','SEDE','SUCURSAL','OFICINA_VENTAS','OFICINA VENTAS','OFICINA DE VENTAS','OFICINA*','SEDE*','SUCURSAL*'],
-  zona:['ZONA','ZONA_2','ZONA 2','ZONA VENTA','ZONA DE VENTA','ZONA*'],
-  ruta:['RUTA','COD RUTA','CODIGO RUTA','RUTA VENTA'],
+  zona:['ZONA','ZONA_2','ZONA 2','ZONA VENTA','ZONA DE VENTA','ZONA*','TERRITORIO'],
+  ruta:['RUTA','COD RUTA','CODIGO RUTA','RUTA VENTA','COD DE RUTA'],
   est:['ESTADO','ESTADO CLIENTE','STATUS','SITUACION'],
   vend:['COD.VENDEDOR','COD VENDEDOR','CODIGO VENDEDOR','COD_VENDEDOR','SAP VENDEDOR','VENDEDOR SAP','SAP'],
   dir:['DIRECCION','DIRECCION FISCAL','DOMICILIO','DIRECCION*'],
@@ -425,6 +425,8 @@ const INACTIVO=/BAJA|INACTIV|ANULAD|CERRAD|ELIMINAD/i;
 function coord(x,y){ // devuelve [lat,lon] para Perú aunque las columnas vengan invertidas
   let lon=parseFloat(String(x??'').replace(',','.')), lat=parseFloat(String(y??'').replace(',','.'));
   if(!isFinite(lat)||!isFinite(lon)) return [null,null];
+  const esc=(v,max)=>{let n=0;while(Math.abs(v)>max&&n<15){v/=10;n++;}return v;};
+  lon=esc(lon,180); lat=esc(lat,90);
   if(lat<-60&&lon>-30){ const t=lat; lat=lon; lon=t; }
   return [lat||null,lon||null];
 }
@@ -488,6 +490,8 @@ function buscarCliente(f,M){
   if(best && bs>=0.85) return {c:pick(M.byname.get(best)),met:'NOMBRE APROX',doc:doc0};
   return {c:null,met:'NO ENCONTRADO',doc:doc0};
 }
+const LIMA_Z=/^(LIMA|CASCO|SUR|ESTE|CENTRO|NORTE|FUERA)/;
+const sedeDe=(o,z)=>{const s=sede(o); if(s) return s; const zz=norm(z); return zz&&!LIMA_Z.test(zz)?zz:'';};
 const sede=o=>{const s=norm(o); if(s==='OFICINA LIMA NORTE') return 'NORTE'; if(s==='OFICINA LIMA') return 'SUR'; return String(o||'').replace(/^Oficina /i,'').toUpperCase();};
 
 /* ---- aprobaciones ---- */
@@ -553,7 +557,7 @@ function procesar(msgs, M, D, cfg){
       if(/sin recojo/i.test(r.body)) row.obs=(row.obs?row.obs+' · ':'')+'SIN RECOJO';
       if(cli){
         const v=D.get(String(cli.vend).trim());
-        Object.assign(row,{cod:cli.cod, cliente:cli.nom, lat:cli.lat, lon:cli.lon, oficina:cli.ofi, sede:sede(cli.ofi), zona:cli.zona, ruta:cli.ruta,
+        Object.assign(row,{cod:cli.cod, cliente:cli.nom, lat:cli.lat, lon:cli.lon, oficina:cli.ofi, sede:sedeDe(cli.ofi,cli.zona), zona:cli.zona, ruta:cli.ruta,
           estado_cli:cli.est, sap_vend:cli.vend, vendedor:v?v.nom:'', jefe:v?v.jefe:'', tel:cli.tel||'', dir:cli.dir||''});
         if(!v) row.alertas.push('VENDEDOR NO ESTÁ EN DIARIO');
         if(sapChat){ if(String(cli.vend).trim()!==sapChat) row.alertas.push('SAP VENDEDOR ≠ MAESTRO'); }
@@ -906,22 +910,38 @@ $('bXls').onclick=()=>{
 const PD={mae:null,rh:null};
 const padReady=()=>{$('bPad').disabled=!(PD.mae&&PD.rh);};
 drop($('dPM'),$('fPM'),async files=>{
-  // se pueden cargar varios maestros a la vez (p. ej. Lima y provincias); se juntan sin repetir códigos
+  // uno o varios archivos, y en cada archivo todas las hojas que tengan código, nombre y ruta o vendedor
   setSt('sPM','Leyendo (puede tardar unos segundos)…');
   const porCod=new Map(), partes=[], errores=[]; let ok=0;
-  // si un cliente está en dos archivos, gana el más reciente: fecha del nombre (dd.mm.aa) o, si no tiene, la fecha del archivo
+  const vacio=v=>v==null||v===''||(typeof v==='string'&&!v.trim());
+  // junta dos registros del mismo cliente: el nuevo manda, pero los datos que le falten se toman del anterior
+  const juntar=(viejo,nuevo,manda)=>{const a=manda?nuevo:viejo,b=manda?viejo:nuevo,r={...a};for(const k in b) if(vacio(r[k])&&!vacio(b[k])) r[k]=b[k];return r;};
+  // si un cliente está en dos archivos, manda el más reciente: fecha del nombre (dd.mm.aa) o, si no tiene, la fecha del archivo
   const fechaDe=f=>{const m=f.name.match(/(\d{1,2})[.\-_ ](\d{1,2})[.\-_ ](\d{2,4})/);if(m){const y=+m[3]<100?2000+ +m[3]:+m[3];return new Date(y,+m[2]-1,+m[1]).getTime();}return f.lastModified||0;};
   files=[...files].sort((a,b)=>fechaDe(a)-fechaDe(b));
   for(const f of files){
-    try{ const wb=await readXlsx(f); const name=hojaMaestro(wb); if(!name) throw new Error('no encontré una hoja con código y nombre del cliente');
-      const m=CORE.buildMaestro(sheetRows(wb,name)), k=m.cols;
-      m.list.forEach(c=>porCod.set(c.cod,c)); ok++;
-      const asig=k.vend?'vendedor por '+k.vend:k.ruta?'vendedor por '+k.ruta+' (desde el DIARIO)':'⚠ sin vendedor ni ruta';
-      partes.push(`${f.name} · hoja ${name} · ${m.list.length.toLocaleString()} clientes · ${asig}${k.ofi?' · sede por '+k.ofi:' · ⚠ sin columna de oficina (SEDE saldrá vacía)'}${k.tel?'':' · sin teléfono'}${k.dir?'':' · sin dirección'}`);
+    try{ const wb=await readXlsx(f);
+      // hojas válidas; se omiten las de Gallinas (otro canal). La hoja con más filas manda dentro del archivo.
+      const hojas=[];
+      for(const n of wb.SheetNames){ if(/gallina/i.test(n)) continue;
+        const rows=sheetRows(wb,n), H=CORE.detectar(rows,CORE.ALIAS,['cod','nom']);
+        if(H&&(H.ci.ruta>=0||H.ci.vend>=0)) hojas.push({n,rows}); }
+      if(!hojas.length) throw new Error('no encontré una hoja con código, nombre y ruta o vendedor del cliente');
+      hojas.sort((a,b)=>b.rows.length-a.rows.length);
+      const delArchivo=new Map(), det=[];
+      for(const h of hojas){
+        const m=CORE.buildMaestro(h.rows), k=m.cols; let nuevos=0;
+        m.list.forEach(c=>{ if(delArchivo.has(c.cod)) delArchivo.set(c.cod,juntar(delArchivo.get(c.cod),c,false)); else {delArchivo.set(c.cod,c);nuevos++;} });
+        const asig=k.vend?'vendedor por '+k.vend:'vendedor por '+k.ruta+' (desde el DIARIO)';
+        det.push(`hoja ${h.n}: ${nuevos.toLocaleString()} clientes · ${asig}${k.ofi?' · sede por '+k.ofi:''}${k.tel?'':' · sin teléfono'}${k.dir?'':' · sin dirección'}`);
+      }
+      delArchivo.forEach((c,cod)=>porCod.set(cod,porCod.has(cod)?juntar(porCod.get(cod),c,true):c));
+      ok++; partes.push(`${f.name} → ${det.join(' ; ')}`);
     }catch(e){ errores.push(f.name+': '+e.message); }
   }
   PD.mae=ok?{list:[...porCod.values()]}:null;
-  const txt=partes.concat(errores.map(e=>'Error: '+e)).join(' | ')+(ok>1?` → total ${porCod.size.toLocaleString()} clientes`:'');
+  const sinOfi=PD.mae?PD.mae.list.filter(c=>vacio(c.ofi)).length:0;
+  const txt=partes.concat(errores.map(e=>'Error: '+e)).join(' | ')+` → total ${porCod.size.toLocaleString()} clientes`+(sinOfi?` · ${sinOfi.toLocaleString()} sin oficina (en Lima su SEDE saldrá vacía; en provincias se usa la zona)`:'');
   setSt('sPM',txt,ok>0&&!errores.length);
   padReady();
 });
