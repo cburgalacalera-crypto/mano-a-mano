@@ -577,7 +577,8 @@ function procesar(msgs, M, D, cfg){
   const seen=new Map();
   rows.forEach((row,i)=>{
     row.n=i+1;
-    const k=[row.cod||norm(row.cliente_chat),row.kardex,row.unidades].join('|');
+    // reenvío solo si es el mismo caso: mismo cliente, producto, cantidad, fecha que llegó, motivo y datos 2 del vendedor
+    const k=[row.cod||norm(row.cliente_chat),row.kardex,row.unidades,norm(row.fecha_llego),norm(row.motivo),row.tel2||'',norm(row.dir2)].join('|');
     if(seen.has(k)){ const o=rows[seen.get(k)]; row.dup=true; row.alertas.push('REENVÍO de #'+o.n);
       if(row.estado!=='SIN RESPUESTA' && o.estado==='SIN RESPUESTA'){ Object.assign(o,{estado:row.estado,por:row.por,f_resp:row.f_resp,enlace:row.enlace}); } }
     else seen.set(k,i);
