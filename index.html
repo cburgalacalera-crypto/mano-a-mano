@@ -965,6 +965,12 @@ $('bPad').onclick=async()=>{
   const rhS=new Set(PD.rh.map.map(x=>x[1]));
   // vendedor del cliente: COD.VENDEDOR del maestro; si el maestro no lo trae, se toma por RUTA desde el DIARIO
   const vendDe=c=>{const v=String(c.vend??'').trim(); if(v) return v; const s=PD.rh.porRuta.get(CORE.norm(c.ruta)); return s&&s!=='__DUP__'?s:'';};
+  // datos que el maestro nuevo no trae (oficina, teléfono, dirección, documento, coordenadas): se conservan del padrón anterior
+  const previo=new Map(CLI.map(c=>[String(c.cod),c])); let completados=0;
+  const vac=v=>v==null||v===''||(typeof v==='string'&&!v.trim());
+  PD.mae.list.forEach(c=>{const p=previo.get(String(c.cod)); if(!p) return; let k=0;
+    if(vac(c.ofi)&&!vac(p.ofi)){c.ofi=p.ofi;k++;} if(vac(c.tel)&&!vac(p.tel)){c.tel=p.tel;k++;} if(vac(c.dir)&&!vac(p.dir)){c.dir=p.dir;k++;}
+    if(vac(c.doc)&&!vac(p.doc)){c.doc=p.doc;k++;} if((c.lat==null||c.lon==null)&&p.lat!=null&&p.lon!=null){c.lat=p.lat;c.lon=p.lon;k++;} if(k) completados++;});
   const cl=PD.mae.list.filter(c=>!CORE.INACTIVO.test(c.est)).map(c=>[String(c.cod),c.nom,c.doc,c.est,c.ofi,c.zona,c.ruta,vendDe(c),c.lat,c.lon,c.tel||'',String(c.dir||'').trim()]).filter(c=>rhS.has(c[7]));
   const sinVend=PD.mae.list.filter(c=>!CORE.INACTIVO.test(c.est)).length-cl.length;
   if(cl.length<50){ $('hPad').textContent=`Solo ${cl.length} clientes quedaron con vendedor; no se guardó para no dejar a los vendedores sin padrón. Revisa los archivos.`; $('bPad').disabled=false; return; }
@@ -981,7 +987,7 @@ $('bPad').onclick=async()=>{
   const d=new Date(), gen=`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
   const NP={gen,it,ks:b64(ks),nv:Object.keys(v).length,ncl:cl.length,v,a:adm};
   $('bPad').disabled=false;
-  const resumen=`${cl.length.toLocaleString()} clientes${sinVend?` (${sinVend.toLocaleString()} sin vendedor con DNI)`:''} · ${Object.keys(v).length} vendedores con DNI · todo cifrado`+(npw?' · contraseña nueva aplicada':'');
+  const resumen=`${completados?`${completados.toLocaleString()} clientes completados con datos del padrón anterior · `:''}${cl.length.toLocaleString()} clientes${sinVend?` (${sinVend.toLocaleString()} sin vendedor con DNI)`:''} · ${Object.keys(v).length} vendedores con DNI · todo cifrado`+(npw?' · contraseña nueva aplicada':'');
   if(EN_LINEA){
     $('hPad').textContent='Guardando en línea…'; $('bPad').disabled=true;
     try{
