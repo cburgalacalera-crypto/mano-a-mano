@@ -891,8 +891,10 @@ document.querySelectorAll('#resTabs .tab').forEach(t=>t.onclick=()=>{document.qu
 $('bXls').onclick=()=>{
   const R=S.R.rows, U=R.filter(r=>!r.dup);
   const al=r=>[...r.errores,...r.alertas].join(', ');
-  const cons=[['FECHA','Código cliente','Cliente','Vendedor','numero de huevos rotos','KARDEX','Producto','LAT','LONG','SEDE','TELEFONO 1','TELEFONO 2','DIRECCION 1','DIRECCION 2','OBSERVACION','ALERTAS']]
-    .concat(U.map(r=>[r.fecha,r.cod??'',r.cliente||r.cliente_chat,r.vendedor||r.vend_chat,r.unidades??r.cant_chat,r.kardex,r.producto,r.lat??'',r.lon??'',r.sede??'',r.tel??'',r.tel2??'',r.dir??'',r.dir2??'',r.obs,al(r)]));
+  // fecha que llegó como fecha real de Excel cuando viene dd/mm/aaaa
+  const fLl=s=>{const m=String(s||'').match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);if(!m)return s||'';const y=+m[3]<100?2000+ +m[3]:+m[3];return new Date(y,+m[2]-1,+m[1]);};
+  const cons=[['FECHA','FECHA QUE LLEGÓ','Código cliente','Cliente','Vendedor','numero de huevos rotos','KARDEX','Producto','VOLUMEN DE COMPRA','LAT','LONG','SEDE','TELEFONO 1','TELEFONO 2','DIRECCION 1','DIRECCION 2','OBSERVACION','ALERTAS']]
+    .concat(U.map(r=>[r.fecha,fLl(r.fecha_llego),r.cod??'',r.cliente||r.cliente_chat,r.vendedor||r.vend_chat,r.unidades??r.cant_chat,r.kardex,r.producto,r.volumen??'',r.lat??'',r.lon??'',r.sede??'',r.tel??'',r.tel2??'',r.dir??'',r.dir2??'',r.obs,al(r)]));
   const det=[['#','Fecha solicitud','Enviado por','Cliente (chat)','DNI/RUC (chat)','Método cruce','Cód. cliente','Cliente (maestro)','Teléfono 1 (maestro)','Teléfono 2 (vendedor)','Dirección 1 (maestro)','Dirección 2 (vendedor)','Estado cliente','Oficina','Sede','Zona','Ruta','SAP vendedor','Vendedor (DIARIO)','Vendedor (chat)','Jefe','Producto (chat)','KARDEX','Producto','Cantidad (chat)','Unidades','Motivo','Fecha llegó','Volumen compra','LAT','LONG','Reenvío','Errores','Alertas','Observación','Archivo']]
     .concat(R.map(r=>[r.n,r.fecha,r.sup,r.cliente_chat,r.doc,r.metodo,r.cod??'',r.cliente??'',r.tel??'',r.tel2??'',r.dir??'',r.dir2??'',r.estado_cli??'',r.oficina??'',r.sede??'',r.zona??'',r.ruta??'',r.sap_vend??'',r.vendedor??'',r.vend_chat,r.jefe??'',r.prod_chat,r.kardex,r.producto,r.cant_chat,r.unidades??'',r.motivo,r.fecha_llego,r.volumen,r.lat??'',r.lon??'',r.dup?'SÍ':'',r.errores.join(', '),r.alertas.join(', '),r.obs,r.file]));
   const by={}; U.forEach(r=>{(by[r.sup]=by[r.sup]||[0,0,0]);const v=by[r.sup];v[0]++;v[1]+=r.unidades||0;if(r.errores.length)v[2]++;});
@@ -900,7 +902,9 @@ $('bXls').onclick=()=>{
   res.push([],['Mensajes leídos',S.R.nMsgs],['Solicitudes detectadas',S.R.nReqs],['Reenvíos omitidos',R.length-U.length],['Generado',new Date()],['Desarrollado por: Carlos Burga Vasquez']);
   const wb=XLSX.utils.book_new();
   const mk=(rows,w)=>{const ws=XLSX.utils.aoa_to_sheet(rows,{cellDates:true,dateNF:'dd/mm/yyyy hh:mm'});ws['!cols']=w.map(x=>({wch:x}));ws['!autofilter']={ref:ws['!ref']};return ws;};
-  XLSX.utils.book_append_sheet(wb,mk(cons,[16,12,34,28,18,12,34,12,12,8,13,13,40,40,16,40]),'CAMBIO MANO A MANO');
+  const wsC=mk(cons,[16,14,12,34,28,18,12,34,20,12,12,8,13,13,40,40,16,40]);
+  for(let i=2;i<=cons.length;i++){const c=wsC['B'+i]; if(c&&c.v instanceof Date) c.z='dd/mm/yyyy';} // fecha que llegó sin hora
+  XLSX.utils.book_append_sheet(wb,wsC,'CAMBIO MANO A MANO');
   XLSX.utils.book_append_sheet(wb,mk(det,[5,16,20,28,13,14,11,32,14,14,40,40,12,16,7,12,8,10,28,22,20,26,12,32,18,8,30,12,22,11,11,7,28,40,16,30]),'DETALLE');
   XLSX.utils.book_append_sheet(wb,mk(res,[30,8,10,10]),'RESUMEN');
   const d=new Date();
