@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cambio Mano a Mano · Demo con validación</title>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="format-detection" content="telephone=no">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;family=JetBrains+Mono:wght@500&amp;family=Libre+Baskerville:wght@400;700&amp;display=swap">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -173,6 +174,18 @@ footer{text-align:center;color:var(--mut);font-size:12px;padding:20px 0 0;font-f
 .tw td:nth-child(-n+2){white-space:nowrap}
 .tw img{width:34px;height:34px;object-fit:cover;border-radius:4px;margin-right:2px;vertical-align:middle}
 
+
+/* ---- Safari / iPhone ---- */
+/* iPhone hace zoom al tocar un campo con letra menor a 16 px */
+@supports (-webkit-touch-callout:none){input,select,textarea{font-size:16px!important}}
+/* iOS solo dispara el toque en imágenes con cursor de mano */
+.so .gal img,.fotos .ft img,.tw img,.lb{cursor:pointer}
+html{-webkit-text-size-adjust:100%}
+button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+/* Safari anterior a 16.2 no entiende color-mix: colores de respaldo */
+@supports not (background:color-mix(in srgb,red 50%,blue)){
+ .pill.PE,.pill.CA,.pill.al{background:rgba(183,121,31,.2)}.pill.AP{background:rgba(31,138,76,.18)}.pill.NE,.pill.NP,.pill.er{background:rgba(194,64,46,.18)}
+ .flujo button.on{background:rgba(15,107,63,.08)}.sel{background:rgba(31,138,76,.09);border-color:rgba(31,138,76,.45)}tr.e td{background:rgba(194,64,46,.08)}}
 </style></head><body>
 <header>
   <div><h1>Cambio <span>Mano a Mano</span> · Demo</h1>
@@ -435,8 +448,8 @@ $('valL').addEventListener('click',e=>{const t=e.target;const s=id=>S.sols.find(
 $('negNo').onclick=()=>$('mNeg').classList.add('oculto');
 $('negSi').onclick=()=>{if(!$('negM').value){$('negE').textContent='Elige el motivo.';return;}
   Object.assign(NEG,{estado:'N',val_por:VALIDADOR,val_ts:Date.now(),neg_mot:$('negM').value,neg_com:$('negC').value.trim()});$('mNeg').classList.add('oculto');guardar();pintar();};
-function verFoto(src){$('lbImg').src=src;$('lb').classList.remove('oculto');}
-$('lb').onclick=()=>$('lb').classList.add('oculto');
+function verFoto(src){$('lbImg').src=src;$('lb').classList.remove('oculto');document.body.style.overflow='hidden';}
+$('lb').onclick=()=>{$('lb').classList.add('oculto');document.body.style.overflow='';};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('lb').classList.add('oculto');$('mNeg').classList.add('oculto');}});
 
 // ---------- ADMINISTRACIÓN ----------
