@@ -147,14 +147,14 @@ footer{text-align:center;color:var(--mut);font-size:12px;padding:20px 0 0;font-f
 .pill.PE{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn)}
 .pill.AP{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .pill.NE{background:color-mix(in srgb,var(--crit) 18%,transparent);color:var(--crit)}
-.solis{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+.solis{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:12px}
 .so{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:8px;padding:12px 14px;display:grid;gap:8px}
 .so.A{border-left-color:var(--ok)}.so.N{border-left-color:var(--crit)}
 .so-h{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .so-h b{font:700 18px var(--f-disp)}.so-h code{font:500 12.5px var(--f-num);color:var(--mut)}
 .so dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:13.5px}
 .so dt{color:var(--mut);font:600 12px var(--f-disp);letter-spacing:.8px;text-transform:uppercase;padding-top:2px}
-.so dd{margin:0}
+.so dd{margin:0;overflow-wrap:anywhere}
 .so .gal{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .so .gal img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;cursor:zoom-in;border:1px solid var(--line)}
 .so .acc{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -168,6 +168,8 @@ footer{text-align:center;color:var(--mut);font-size:12px;padding:20px 0 0;font-f
 .lb button{position:absolute;top:12px;right:16px;font-size:26px;line-height:1;background:transparent;color:#fff;border:0}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:40;padding:16px}
 .modal .card{width:min(440px,100%)}
+@media(max-width:420px){.nav{max-width:100%}.nav button{padding:6px 10px;font-size:13px;letter-spacing:.5px}}
+.so-h{flex-wrap:wrap}
 .tw td:nth-child(-n+2){white-space:nowrap}
 .tw img{width:34px;height:34px;object-fit:cover;border-radius:4px;margin-right:2px;vertical-align:middle}
 
@@ -180,7 +182,8 @@ footer{text-align:center;color:var(--mut);font-size:12px;padding:20px 0 0;font-f
 </header>
 
 <div class="wrap">
-  <div class="aviso"><b>Modo demo:</b> clientes, vendedores y fotos de ejemplo. Nada se envía ni se guarda en servidores; todo queda en este navegador. <button id="bReset" style="margin-left:6px;font-size:12px;padding:2px 10px">Reiniciar demo</button></div>
+  <div class="aviso"><b>Modo demo:</b> clientes, vendedores y fotos de ejemplo. Nada se envía ni se guarda en servidores; todo queda en este navegador. <button id="bReset" style="margin-left:6px;font-size:12px;padding:2px 10px">Reiniciar demo</button>
+    <span id="aGuar" class="oculto" style="color:var(--crit);display:block;margin-top:4px">Este navegador no está guardando los datos (modo incógnito o sin espacio): lo que hagas se perderá al recargar.</span></div>
 
   <div class="flujo" id="flujo">
     <button data-r="ven" class="on"><i>1</i><b>Vendedor</b><small>Genera la solicitud con fotos</small></button>
@@ -229,6 +232,7 @@ footer{text-align:center;color:var(--mut);font-size:12px;padding:20px 0 0;font-f
       <div class="fotos" id="fFot">
         <label class="addf" id="addF"><input type="file" id="fot" accept="image/*" capture="environment" multiple class="sr"><b>+</b><span>Tomar o elegir foto</span></label>
       </div>
+      <p class="t-crit" id="fMsg" style="margin-top:6px"></p>
     </div>
     <div class="card">
       <h2>5 · Enviar a validación</h2>
@@ -301,8 +305,16 @@ const VALIDADOR='SUPERVISOR DEMO';
 // ---------- estado ----------
 const KEY='mano-a-mano-demo-v1';
 let S;
-function guardar(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){/* sin espacio: queda en memoria */}}
-function cargar(){try{const t=localStorage.getItem(KEY);if(t){S=JSON.parse(t);if(S&&S.sols)return;}}catch(e){}S=null;}
+// IndexedDB: admite cientos de MB (las fotos no entran en localStorage, que tiene ~5 MB)
+let DB=null;
+function abrirDB(){return new Promise(ok=>{try{const r=indexedDB.open('mano-a-mano-demo',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('estado');r.onsuccess=()=>{DB=r.result;ok();};r.onerror=()=>ok();}catch(e){ok();}});}
+function avisoGuardado(okk){const a=$('aGuar');if(a)a.classList.toggle('oculto',okk);}
+function guardar(){if(!DB){avisoGuardado(false);return Promise.resolve(false);}
+  return new Promise(ok=>{try{const tx=DB.transaction('estado','readwrite');tx.objectStore('estado').put(S,KEY);
+    tx.oncomplete=()=>{avisoGuardado(true);ok(true);};tx.onerror=tx.onabort=()=>{avisoGuardado(false);ok(false);};}catch(e){avisoGuardado(false);ok(false);}});}
+function cargar(){if(!DB)return Promise.resolve();return new Promise(ok=>{try{const q=DB.transaction('estado').objectStore('estado').get(KEY);
+  q.onsuccess=()=>{if(q.result&&q.result.sols)S=q.result;ok();};q.onerror=()=>ok();}catch(e){ok();}});}
 
 // foto de ejemplo dibujada (bandeja con huevos, algunos rotos)
 function fotoEjemplo(semilla,titulo){
@@ -323,11 +335,11 @@ function fotoEjemplo(semilla,titulo){
 }
 function semilla(){
   const hoy=hoyISO(),t0=new Date();t0.setHours(8,0,0,0);const ts=m=>t0.getTime()+m*60000;
-  const ayer=new Date(Date.now()-86400000).toISOString().slice(0,10),ante=new Date(Date.now()-2*86400000).toISOString().slice(0,10);
+  const isoL=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),ayer=isoL(new Date(Date.now()-86400000)),ante=isoL(new Date(Date.now()-2*86400000));
   const mk=(id,ci,k,cant,pre,mot,fll,vol,est,m,extra={})=>{const c=CLI[ci],p=CAT[k];
     return Object.assign({id,dia:hoy,ts:ts(m),sap:c.vend,cod:c.cod,kardex:p[0],producto:p[1],cant,pre,unidades:pre==='p'?cant*p[2]:cant,motivo:mot,fecha_llego:fll,volumen:vol,tel2:'',dir2:'',obs:'',
       fotos:[fotoEjemplo(id*3,'SOL-'+pad(id)),fotoEjemplo(id*3+1,'LOTE')],estado:est},extra);};
-  S={seq:6,sols:[
+  S={seq:5,sols:[
     mk(1,0,0,1,'p','HUEVO ROTO',ayer,'4 cajas semanal','A',20,{val_por:VALIDADOR,val_ts:ts(55)}),
     mk(2,7,4,12,'u','HUEVO RAJADO',ayer,'2 jabas','N',35,{val_por:VALIDADOR,val_ts:ts(62),neg_mot:'FOTO BORROSA O INCOMPLETA',neg_com:'Toma la foto más de cerca'}),
     mk(3,2,1,2,'p','HUEVO EN MAL ESTADO',ante,'6 paquetes semanal','P',70,{tel2:'987654321'}),
@@ -342,7 +354,7 @@ document.querySelectorAll('#flujo button').forEach(b=>b.onclick=()=>{ROL=b.datas
   document.querySelectorAll('#flujo button').forEach(x=>x.classList.toggle('on',x===b));
   $('rVen').classList.toggle('oculto',ROL!=='ven');$('rVal').classList.toggle('oculto',ROL!=='val');$('rAdm').classList.toggle('oculto',ROL!=='adm');
   pintar();window.scrollTo({top:0,behavior:'smooth'});});
-function pintar(){const np=S.sols.filter(s=>s.estado==='P').length;$('cPend').textContent=np||'';
+function pintar(){if(!S)return;const np=S.sols.filter(s=>s.estado==='P').length;$('cPend').textContent=np||'';
   if(ROL==='ven')pVen();else if(ROL==='val')pVal();else pAdm();}
 
 // ---------- VENDEDOR ----------
@@ -367,15 +379,18 @@ function elegir(c){CSEL=c;$('cliSug').classList.add('oculto');$('cliQ').value=''
 function comprimir(file){return new Promise((ok,ko)=>{const fr=new FileReader();fr.onerror=ko;fr.onload=()=>{const im=new Image();im.onerror=ko;im.onload=()=>{
   const k=Math.min(1,1024/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
   c.getContext('2d').drawImage(im,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',0.72));};im.src=fr.result;};fr.readAsDataURL(file);});}
-$('fot').addEventListener('change',async e=>{for(const f of [...e.target.files]){if(FOTOS.length>=4)break;try{FOTOS.push(await comprimir(f));}catch(_){}}
-  e.target.value='';pFotos();});
+let PROC=false;
+$('fot').addEventListener('change',async e=>{PROC=true;$('vEnviar').disabled=true;$('fMsg').textContent='Procesando fotos…';let malas=0,sobran=0;
+  for(const f of [...e.target.files]){if(FOTOS.length>=4){sobran++;continue;}try{FOTOS.push(await comprimir(f));}catch(_){malas++;}}
+  e.target.value='';PROC=false;$('vEnviar').disabled=false;pFotos();
+  $('fMsg').textContent=(malas?`${malas} foto(s) no se pudieron abrir; usa JPG o PNG (en iPhone: Ajustes › Cámara › Formatos › Más compatible). `:'')+(sobran?`Solo se aceptan 4 fotos; ${sobran} no se agregaron.`:'');});
 function pFotos(){const box=$('fFot');box.querySelectorAll('.ft').forEach(x=>x.remove());
   FOTOS.forEach((src,i)=>{const d=document.createElement('div');d.className='ft';d.innerHTML=`<img src="${src}" alt="Foto ${i+1}"><button aria-label="Quitar foto" data-i="${i}">×</button>`;box.insertBefore(d,$('addF'));});
   $('addF').classList.toggle('oculto',FOTOS.length>=4);if(FOTOS.length)box.classList.remove('falta');}
 $('fFot').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(b){FOTOS.splice(+b.dataset.i,1);pFotos();}
   else if(e.target.tagName==='IMG')verFoto(e.target.src);});
 
-$('vEnviar').onclick=()=>{
+$('vEnviar').onclick=async()=>{if(PROC)return;
   const falta=[];const marca=(ok,id,n)=>{$(id).classList.toggle('falta',!ok);if(!ok)falta.push(n);};
   marca(!!CSEL,'fCli','cliente');marca($('pro').value!=='','fPro','producto');marca(+$('can').value>0,'fCan','cantidad');
   marca(!!$('mot').value,'fMot','motivo');marca(!!$('fll').value,'fLl','fecha que llegó');marca(!!$('vol').value.trim(),'fVol','volumen');
@@ -385,8 +400,9 @@ $('vEnviar').onclick=()=>{
   const p=CAT[+$('pro').value],n=+$('can').value,pre=$('pre').value;
   S.seq++;S.sols.push({id:S.seq,dia:hoyISO(),ts:Date.now(),sap:VS.sap,cod:CSEL.cod,kardex:p[0],producto:p[1],cant:n,pre,unidades:pre==='p'?n*p[2]:n,
     motivo:$('mot').value,fecha_llego:$('fll').value,volumen:$('vol').value.trim().toUpperCase(),tel2:t2,dir2:$('dir2').value.trim().toUpperCase(),obs:$('obs').value.trim(),fotos:FOTOS.slice(),estado:'P'});
-  guardar();limpiar();$('vFalta').innerHTML=`<span style="color:var(--ok)">Solicitud SOL-${pad(S.seq)} enviada al validador.</span>`;pintar();};
-function limpiar(){CSEL=null;FOTOS=[];$('cliSel').classList.add('oculto');$('cliQ').parentElement.classList.remove('oculto');
+  $('vEnviar').disabled=true;const okk=await guardar();$('vEnviar').disabled=false;limpiar();
+  $('vFalta').innerHTML=okk?`<span style="color:var(--ok)">Solicitud SOL-${pad(S.seq)} enviada al validador.</span>`:`Solicitud SOL-${pad(S.seq)} registrada, pero este navegador no la pudo guardar: se perderá al recargar.`;pintar();};
+function limpiar(){CSEL=null;FOTOS=[];$('fMsg').textContent='';$('cliSel').classList.add('oculto');$('cliQ').parentElement.classList.remove('oculto');
   ['cliQ','can','fll','vol','tel2','dir2','obs'].forEach(i=>$(i).value='');$('pro').value='';$('mot').value='';$('pre').value='u';$('eq').textContent='';
   document.querySelectorAll('.falta').forEach(x=>x.classList.remove('falta'));$('vFalta').textContent='';pFotos();}
 function pVen(){$('vSap').textContent=VS.sap;$('vCart').textContent=`${misCli().length} clientes en su cartera (ejemplo)`;
@@ -424,9 +440,9 @@ $('lb').onclick=()=>$('lb').classList.add('oculto');
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('lb').classList.add('oculto');$('mNeg').classList.add('oculto');}});
 
 // ---------- ADMINISTRACIÓN ----------
-$('aDia').value=hoyISO();$('aDia').onchange=pAdm;
+$('aDia').value=hoyISO();$('aDia').onchange=()=>{if(!$('aDia').value)$('aDia').value=hoyISO();pAdm();};
 const delDia=()=>S.sols.filter(s=>s.dia===$('aDia').value);
-function pAdm(){const D=delDia(),A=D.filter(s=>s.estado==='A'),N=D.filter(s=>s.estado==='N'),P=D.filter(s=>s.estado==='P');
+function pAdm(){if(!S)return;const D=delDia(),A=D.filter(s=>s.estado==='A'),N=D.filter(s=>s.estado==='N'),P=D.filter(s=>s.estado==='P');
   $('aKpi').innerHTML=`<div class="kpi"><b>${D.length}</b><span>Solicitudes</span></div><div class="kpi g"><b>${A.length}</b><span>Aprobadas</span></div>
     <div class="kpi c"><b>${N.length}</b><span>Negadas</span></div><div class="kpi w"><b>${P.length}</b><span>Pendientes</span></div>
     <div class="kpi g"><b>${A.reduce((a,s)=>a+s.unidades,0)}</b><span>Huevos aprobados</span></div>`;
@@ -461,9 +477,9 @@ $('aZip').onclick=async()=>{if(!window.JSZip){alert('No cargó la librería de z
 // ---------- tema y arranque ----------
 $('bTema').onclick=()=>{const r=document.documentElement,o=r.dataset.theme==='dark'||(!r.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);r.dataset.theme=o?'light':'dark';};
 $('bReset').onclick=()=>{semilla();guardar();limpiar();pintar();};
-cargar();if(!S){semilla();guardar();}
-// las solicitudes de ejemplo siempre caen en el día de hoy
-if(S.sols.length&&!S.sols.some(s=>s.dia===hoyISO())){semilla();guardar();}
-pVen();pintar();
+(async()=>{await abrirDB();await cargar();
+  // primera vez, o datos de días anteriores: vuelve a cargar los ejemplos con fecha de hoy
+  if(!S||!S.sols.some(s=>s.dia===hoyISO())){semilla();await guardar();}
+  pVen();pintar();})();
 
 </script></body></html>
